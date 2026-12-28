@@ -1,9 +1,11 @@
+
 from flask import Flask, render_template, jsonify
 import requests
 
 app = Flask(__name__)
 
 OPENSKY_URL = "https://opensky-network.org/api/states/all"
+
 
 @app.route("/")
 def home():
@@ -13,24 +15,22 @@ def home():
 @app.route("/api/flights")
 def flights():
     try:
-        response = requests.get(OPENSKY_URL, timeout=15)
+        response = requests.get(
+            OPENSKY_URL,
+            timeout=(10, 60)
+        )
 
         print("API STATUS:", response.status_code)
 
-        if response.status_code != 200:
-            return jsonify({
-                "error": "OpenSky API error",
-                "status": response.status_code
-            }), 500
+        response.raise_for_status()
 
         data = response.json()
+        states = data.get("states") or []
 
-        states = data.get("states", []) or []
-
-        flights = []
+        flight_list = []
 
         for aircraft in states:
-            flights.append({
+            flight_list.append({
                 "icao24": aircraft[0],
                 "callsign": (aircraft[1] or "").strip(),
                 "country": aircraft[2],
@@ -43,17 +43,29 @@ def flights():
             })
 
         return jsonify({
-            "count": len(flights),
-            "flights": flights
+            "count": len(flight_list),
+            "flights": flight_list
         })
 
-    except Exception as e:
-        print("ERROR:", e)
+    except requests.exceptions.Timeout:
+        return jsonify({
+            "error": "OpenSky API request timed out. Please try again."
+        }), 504
+
+    except requests.exceptions.RequestException as e:
+        print("API REQUEST ERROR:", e)
 
         return jsonify({
-            "error": str(e)
+            "error": "Unable to connect to OpenSky API."
+        }), 502
+
+    except Exception as e:
+        print("SERVER ERROR:", e)
+
+        return jsonify({
+            "error": "An unexpected server error occurred."
         }), 500
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=False)
